@@ -190,6 +190,29 @@ class Harness:
             if not (connector.ports_left or connector.ports_right):
                 connector.ports_left = True  # Use left side pins.
 
+            if connector.style == "junction":
+                # tape-node marker: filled circle, more visible than a tiny
+                # point. If the connector has a `notes` field, that value
+                # is used as a callout label inside the circle (e.g. "4"
+                # to reference note 4 about taping); otherwise the circle
+                # is plain.
+                _callout = (connector.notes or "").strip()
+                dot.node(
+                    connector.name,
+                    label=_callout,
+                    shape="circle",
+                    width="0.40",
+                    height="0.40",
+                    fixedsize="true",
+                    style="filled",
+                    fillcolor="#FFE680",
+                    color="black",
+                    penwidth="2",
+                    fontsize="14",
+                    fontname=self.options.fontname,
+                )
+                continue
+
             html = []
             # fmt: off
             rows = [[f'{html_bgcolor(connector.bgcolor_title)}{remove_links(connector.name)}'
@@ -339,8 +362,20 @@ class Harness:
             wirehtml.append('<table border="0" cellspacing="0" cellborder="0">')
             wirehtml.append("   <tr><td>&nbsp;</td></tr>")
 
-            for i, (connection_color, wirelabel) in enumerate(
-                zip_longest(cable.colors, cable.wirelabels), 1
+            # When show_wire_table is False, emit invisible w{i} port anchors so cable
+            # edges (per-wire OR render_as_bundle) still have port targets to attach to.
+            if not cable.show_wire_table:
+                for i in range(1, (cable.wirecount or 1) + 1):
+                    wirehtml.append("   <tr>")
+                    wirehtml.append(
+                        f'    <td port="w{i}" border="0" height="1" width="1"></td>'
+                    )
+                    wirehtml.append("   </tr>")
+
+            for i, (connection_color, wirelabel) in (
+                enumerate(zip_longest(cable.colors, cable.wirelabels), 1)
+                if cable.show_wire_table
+                else iter([])
             ):
                 wirehtml.append("   <tr>")
                 wirehtml.append(f"    <td><!-- {i}_in --></td>")
@@ -417,7 +452,7 @@ class Harness:
                         wirehtml.append("   </td></tr>")
                         # fmt: on
 
-            if cable.shield:
+            if cable.shield and cable.show_wire_table:
                 wirehtml.append("   <tr><td>&nbsp;</td></tr>")  # spacer
                 wirehtml.append("   <tr>")
                 wirehtml.append("    <td><!-- s_in --></td>")
@@ -445,7 +480,52 @@ class Harness:
             ]
 
             # connections
-            for connection in cable.connections:
+            _skip_cable_node = False
+            if cable.render_as_bundle and cable.connections:
+                # Single-edge bundle rendering: emit ONE thick gray edge per
+                # (from_connector, to_connector) pair, with the cable's
+                # label HTML attached as the edge label. NO separate cable
+                # node is emitted - this eliminates the visual gap in the
+                # trunk line where the cable node would have sat.
+                _wire_connections = [
+                    c for c in cable.connections if isinstance(c.via_port, int)
+                ]
+                _pairs = []
+                _pair_seen = set()
+                for _conn in _wire_connections:
+                    if _conn.from_pin is None or _conn.to_pin is None:
+                        continue
+                    _key = (_conn.from_name, _conn.to_name)
+                    if _key not in _pair_seen:
+                        _pair_seen.add(_key)
+                        _pairs.append(_key)
+                if _pairs:
+                    # use the cable label HTML as the edge label (strip
+                    # cellborder so no rectangles show under the floating
+                    # text; tighten cellpadding so the label sits closer
+                    # to the cable line)
+                    _edge_label_html = (
+                        "\n".join(html)
+                        .replace('cellborder="1"', 'cellborder="0"')
+                        .replace('cellpadding="3"', 'cellpadding="1"')
+                    )
+                    dot.attr("edge", penwidth="6", color="gray25", style="bold")
+                    for _fn, _tn in _pairs:
+                        dot.edge(
+                            f"{_fn}:e",
+                            f"{_tn}:w",
+                            label=f"<\n{_edge_label_html}\n>",
+                            fontsize="18",
+                            labeldistance="0",
+                        )
+                # restore default edge style for subsequent cables
+                dot.attr("edge", penwidth="1", color="#000000", style="bold")
+                _skip_per_wire = True
+                _skip_cable_node = True
+            else:
+                _skip_per_wire = False
+
+            for connection in (cable.connections if not _skip_per_wire else []):
                 if isinstance(connection.via_port, int):
                     # check if it's an actual wire and not a shield
                     dot.attr(
@@ -473,7 +553,7 @@ class Harness:
                     from_pin_index = from_connector.pins.index(connection.from_pin)
                     from_port_str = (
                         f":p{from_pin_index+1}r"
-                        if from_connector.style != "simple"
+                        if from_connector.style not in ("simple", "junction")
                         else ""
                     )
                     code_left_1 = f"{connection.from_name}{from_port_str}:e"
@@ -499,7 +579,9 @@ class Harness:
                     to_connector = self.connectors[connection.to_name]
                     to_pin_index = to_connector.pins.index(connection.to_pin)
                     to_port_str = (
-                        f":p{to_pin_index+1}l" if to_connector.style != "simple" else ""
+                        f":p{to_pin_index+1}l"
+                        if to_connector.style not in ("simple", "junction")
+                        else ""
                     )
                     code_right_1 = f"{cable.name}:w{connection.via_port}:e"
                     code_right_2 = f"{connection.to_name}{to_port_str}:w"
@@ -524,13 +606,17 @@ class Harness:
                 else ("filled", self.options.bgcolor_cable)
             )
             html = "\n".join(html)
-            dot.node(
-                cable.name,
-                label=f"<\n{html}\n>",
-                shape="box",
-                style=style,
-                fillcolor=translate_color(bgcolor, "HEX"),
-            )
+            # render_as_bundle cables emit no separate cable node - the label
+            # rides on the bridging edge instead, so the trunk line is
+            # continuous (no visual gap).
+            if not _skip_cable_node:
+                dot.node(
+                    cable.name,
+                    label=f"<\n{html}\n>",
+                    shape="box",
+                    style=style,
+                    fillcolor=translate_color(bgcolor, "HEX"),
+                )
 
         # mates
         for mate in self.mates:

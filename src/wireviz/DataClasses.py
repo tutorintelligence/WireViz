@@ -127,6 +127,7 @@ class AdditionalComponent:
     unit: Optional[str] = None
     qty_multiplier: Union[ConnectorMultiplier, CableMultiplier, None] = None
     bgcolor: Optional[Color] = None
+    bom_only: bool = False  # if True, contribute to BOM but not the diagram label
 
     @property
     def description(self) -> str:
@@ -178,6 +179,11 @@ class Connector:
                     "Connectors with style set to simple may only have one pin"
                 )
             self.pincount = 1
+
+        if self.style == "junction":
+            # multi-pin pass-through marker; renders as a small dot with no label.
+            # No pincount restriction - any number of pins allowed for bundle merge points.
+            pass
 
         if not self.pincount:
             self.pincount = max(
@@ -270,6 +276,8 @@ class Cable:
     show_name: Optional[bool] = None
     show_wirecount: bool = True
     show_wirenumbers: Optional[bool] = None
+    show_wire_table: bool = True
+    render_as_bundle: bool = False
     ignore_in_bom: bool = False
     additional_components: List[AdditionalComponent] = field(default_factory=list)
 

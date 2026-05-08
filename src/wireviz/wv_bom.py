@@ -33,12 +33,16 @@ def get_additional_component_table(
 ) -> List[str]:
     """Return a list of diagram node table row strings with additional components."""
     rows = []
-    if component.additional_components:
+    # filter out parts that should not appear in the diagram (bom_only=True)
+    visible = [
+        part for part in component.additional_components if not part.bom_only
+    ]
+    if visible:
         rows.append(["Additional components"])
         # Ignore components that have qty 0
         for part in [
             part
-            for part in component.additional_components
+            for part in visible
             if component.get_qty_multiplier(part.qty_multiplier)
         ]:
             common_args = {
