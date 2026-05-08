@@ -191,24 +191,25 @@ class Harness:
                 connector.ports_left = True  # Use left side pins.
 
             if connector.style == "junction":
-                # tape-node marker: filled circle, more visible than a tiny
-                # point. If the connector has a `notes` field, that value
-                # is used as a callout label inside the circle (e.g. "4"
-                # to reference note 4 about taping); otherwise the circle
-                # is plain.
-                _callout = (connector.notes or "").strip()
+                # Tape-node marker: plain white circle labelled with the
+                # connector designator (e.g. "N1"). Any callout bubble
+                # cross-referencing a construction note is added by a
+                # post-processor on the rendered SVG (so it isn't pulled
+                # around by graphviz layout). The connector's `notes`
+                # field still carries the callout text and is read by
+                # the post-processor.
                 dot.node(
                     connector.name,
-                    label=_callout,
+                    label=str(connector.name),
                     shape="circle",
-                    width="0.40",
-                    height="0.40",
+                    width="0.42",
+                    height="0.42",
                     fixedsize="true",
                     style="filled",
-                    fillcolor="#FFE680",
+                    fillcolor="#FFFFFF",
                     color="black",
                     penwidth="2",
-                    fontsize="14",
+                    fontsize="13",
                     fontname=self.options.fontname,
                 )
                 continue
